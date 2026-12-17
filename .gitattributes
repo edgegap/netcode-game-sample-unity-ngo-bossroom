@@ -51,3 +51,5 @@
 *.asset filter=lfs diff=lfs merge=lfs -text
 *.anim filter=lfs diff=lfs merge=lfs -text
 *.tga filter=lfs diff=lfs merge=lfs -text
+
+*.sh text eol=lf
