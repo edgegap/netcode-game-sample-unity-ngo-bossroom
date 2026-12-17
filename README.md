@@ -9,6 +9,16 @@ Create a dedicated server on Edgegap for Unity's [Boss Room sample](https://gith
 ## Preparation
 Build, containerize, upload and deploy the server from the [Edgegap Unity plugin](https://github.com/edgegap/buildtool-unity-plugin) (**Tools → Edgegap Server Hosting**), already installed in this project. Step by step: [EDGEGAP.md](EDGEGAP.md). Plugin basics: [getting started with servers](https://docs.edgegap.com/learn/unity-games/getting-started-with-servers).
 
+## Set up with the API
+The Edgegap side (registry, image push, app version, matchmaker) runs from one script that calls the [Edgegap API](https://docs.edgegap.com/); the dashboard is not needed. Build and containerize in the plugin first, then:
+
+```powershell
+$env:EDGEGAP_API_TOKEN = "token <your API token>"        # dashboard: User Settings > Tokens
+./scripts/edgegap-setup.ps1 -Image ngo-bossroom:<tag>    # macOS / Linux: ./scripts/edgegap-setup.sh --image ngo-bossroom:<tag>
+```
+
+It creates your registry, logs in with short-lived credentials, pushes the image, deletes the credentials, creates the application and version (`gameport` 7777 UDP), then creates a free matchmaker from `matchmaker-config.json`, starts it and prints its URL and token. It is idempotent: run it again to push a new tag or restart the matchmaker. The raw API calls (curl) are in [EDGEGAP.md](EDGEGAP.md#set-up-with-the-api). Prefer clicking? The dashboard does the same.
+
 ## Sample Modifications
 For this sample to run as dedicated server, we made the following changes:
 

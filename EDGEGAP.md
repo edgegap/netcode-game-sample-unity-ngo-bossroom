@@ -4,12 +4,12 @@ This repository runs Unity's [Boss Room](https://github.com/Unity-Technologies/c
 
 Players can join a server in two ways:
 
-- **Direct IP (default).** Boss Room's own **Start with Direct IP → Join** connects to a server address and port, exactly like the original sample. Use it locally first, then against a deployment you start from the Edgegap dashboard.
+- **Direct IP (default).** Boss Room's own **Start with Direct IP → Join** connects to a server address and port, exactly like the original sample. Use it locally first, then against a deployment you start through the Edgegap API (section 2).
 - **Edgegap Matchmaker (optional, off by default).** The main menu shows a **Find Match** panel. The [Edgegap Matchmaker](https://docs.edgegap.com/learn/matchmaking) groups players, Edgegap starts a server near them, and every client connects to it automatically.
 
 In both modes the server stops its own Edgegap deployment once the match is empty, so idle servers don't cost money. The game client never holds an Edgegap API token.
 
-Tested end to end on 2026-10-19 with Unity `6000.0.54f1`, Netcode for GameObjects `1.13.0`, Unity Transport `2.5.2` (UDP) and the Edgegap Unity SDK `3.5.6` (resolved from `main` at the time, which pointed at the `3.5.6` release; `Packages/manifest.json` now pins the `3.5.6` tag). Two Windows clients played in the dungeon on the same Edgegap server, first by direct connection and then through the matchmaker (matched, connected and in Character Select within 40 s of launch). Each time, the server stopped its own deployment after the players left. Re-run on 2026-10-29 after the switch to the Edgegap plugin (plugin `3.2.1`, image built with the plugin's Dockerfile): two Windows clients joined a direct deployment, picked heroes and entered the dungeon (`Edgegap Server | 2 player(s) connected.`), and the deployment stopped itself after they quit. The project now pins plugin `3.2.2`, which differs from `3.2.1` only in its Dockerfile (no `env` dump of the deployment's variables, server started with `exec`); not re-run on Edgegap since.
+Tested end to end on 2026-10-19 with Unity `6000.0.54f1`, Netcode for GameObjects `1.13.0`, Unity Transport `2.5.2` (UDP) and the Edgegap Unity SDK `3.5.6` (resolved from `main` at the time, which pointed at the `3.5.6` release; `Packages/manifest.json` now pins the `3.5.6` tag). Two Windows clients played in the dungeon on the same Edgegap server, first by direct connection and then through the matchmaker (matched, connected and in Character Select within 40 s of launch). Each time, the server stopped its own deployment after the players left. Re-run on 2026-10-29 after the switch to the Edgegap plugin (plugin `3.2.1`, image built with the plugin's Dockerfile): two Windows clients joined a direct deployment, picked heroes and entered the dungeon (`Edgegap Server | 2 player(s) connected.`), and the deployment stopped itself after they quit. The project pins plugin `3.2.2`, which differs from `3.2.1` only in its Dockerfile (no `env` dump of the deployment's variables, server started with `exec`). Re-run on 2026-12-17 with the plugin's `3.2.2` Dockerfile and the API setup script (`scripts/edgegap-setup.ps1`): short-lived registry credentials, app version created by API, matchmaker created and started by API, two Windows clients matched into one server (`Edgegap Server | 2 player(s) connected.`), and the deployment stopped itself after they quit.
 
 ## What this adds
 
@@ -25,7 +25,8 @@ The server build, Docker image, upload and deploy all run from the [Edgegap Unit
 | `Assets/Scripts/EdgegapServerStarter.cs` | Already in the sample (MainMenu scene). Starts the server with `StartHostIp("SERVER", "0.0.0.0", port)` on the `gameport` internal port; outside Edgegap it falls back to `EdgegapSettings.ListenPort` (9998). |
 | `Assets/Edgegap/Editor/EdgegapPluginBuild.cs` | Command-line entry point for the plugin's **Build server** (scripted tests, CI): `Unity -batchmode -projectPath . -executeMethod EdgegapPluginBuild.BuildServer -logFile build-server.log`. Same output, `Builds/EdgegapServer/`. |
 | `.dockerignore` | The plugin builds the image with the project root as Docker context. This file sends only `Builds/EdgegapServer/` to Docker instead of the whole project (several GB). |
-| `matchmaker-config.json` | Matchmaker configuration to upload in the dashboard. |
+| `matchmaker-config.json` | Matchmaker configuration. `scripts/edgegap-setup.*` creates the matchmaker from it through the API. |
+| `scripts/edgegap-setup.ps1`, `scripts/edgegap-setup.sh` | Set up the Edgegap side through the API: registry, image push, app version, matchmaker URL and token (see [Set up with the API](#set-up-with-the-api)). |
 | `Packages/manifest.json` | The Edgegap plugin (`com.edgegap.unity-servers-plugin`, pinned to release tag `#3.2.2`) and the Edgegap Unity SDK (`com.edgegap.unity-sdk`, `#3.5.6`) used by the runtime scripts. To move to newer releases, change the tags, let Unity resolve them, and rerun the two-client test. |
 
 The dedicated-server changes to Boss Room itself (server instead of host, no host payload, debug check) are listed in the [README](README.md#sample-modifications).
@@ -55,14 +56,20 @@ Without Docker, run the server build itself: `Builds/EdgegapServer/ServerBuild -
 
 ## 2. Play on an Edgegap server (direct connection)
 
-Still in the plugin window:
+The setup script does the Edgegap side through the API. After **Containerize with Docker** in the plugin window, note the local image name and tag (Docker Desktop → Images), then run it from the project folder:
 
-1. **Upload to Edgegap**: enter an **Application Name** (for example `ngo-bossroom`), then **Upload image and Create app version**. The plugin logs in to your Edgegap registry, pushes the image, creates the application if needed, and opens the dashboard's version form with the image and tag filled in. On that form:
-   - **Port:** replace the form's default port with name `gameport`, port `7777`, protocol **UDP**. The server listens on the port Edgegap gives it in `ARBITRIUM_PORT_GAMEPORT_INTERNAL`, so the name must be `gameport`.
-   - **Registry credentials:** if the form asks for them, use the username and token from the dashboard's **Container Registry** page. Without them, deployments fail to pull the image.
-   - Keep the version name the plugin proposes (the image tag), and save.
-2. **Deploy a Server on Edgegap**: pick the application and version, then **Deploy to cloud**. When it's ready, open the deployment in the dashboard and note its **public IP** and the external port of `gameport`.
-3. In two clients: **Start with Direct IP → Join** with that IP and port. Unity Transport needs an IP address here, not the `*.pr.edgegap.net` host name.
+```powershell
+$env:EDGEGAP_API_TOKEN = "token <your API token>"   # dashboard: User Settings > Tokens
+./scripts/edgegap-setup.ps1 -Image ngo-bossroom:<tag> -Only registry
+```
+
+On macOS or Linux: `./scripts/edgegap-setup.sh --image ngo-bossroom:<tag> --only registry` (needs `curl` and `jq`).
+
+It makes sure your registry exists, logs in with short-lived credentials, pushes the image, deletes the credentials, creates the application `ngo-bossroom-matchmaker` if needed and creates the app version (named after the tag) with the port `gameport` 7777 UDP. The server listens on the port Edgegap gives it in `ARBITRIUM_PORT_GAMEPORT_INTERNAL`, so the port name must be `gameport`. The raw API calls are in [Set up with the API](#set-up-with-the-api).
+
+Then deploy, from the plugin (**Deploy a Server on Edgegap** → pick the application and version → **Deploy to cloud**) or through the API with the calls below. The deployment's public IP and the external port of `gameport` come from the plugin's deployment panel or from `GET /v1/status/{request_id}` (`public_ip` and `ports.gameport.external`).
+
+In two clients: **Start with Direct IP → Join** with that IP and port. Unity Transport needs an IP address here, not the `*.pr.edgegap.net` host name.
 
 Once both players leave, the server stops its own deployment after 30 s. **Stop last deployment** in the plugin stops it right away.
 
@@ -70,16 +77,57 @@ Once both players leave, the server stops its own deployment after 30 s. **Stop 
 
 The matchmaker is off by default. Turn it on once direct connection works:
 
-1. In `matchmaker-config.json`, set `application.name` and `version` to your application and version.
-2. Dashboard → **Matchmaker** → **Create Matchmaker** → upload the file → **Create and Start**.
-3. Select `Assets/Edgegap/Resources/EdgegapSettings.asset`. Tick **Use Edgegap Matchmaker**, then paste the matchmaker's **API URL** into **Matchmaker Url** and its **Auth Token** into **Matchmaker Auth Token**. The Auth Token is meant for game clients: it only allows matchmaking calls and gives no access to your Edgegap account.
-4. Rebuild the client and start it twice (with `-AuthProfile p1` / `p2` on one PC). Click **Find Match** in the panel on the left of the main menu in both. The status goes through searching → match found → joining, then both players land in Character Select on the same server.
+1. Run the setup script. It creates a free matchmaker from `matchmaker-config.json` (pointing at your application and version), starts it and prints its URL and token:
+   ```powershell
+   ./scripts/edgegap-setup.ps1 -Only matchmaker -Tag <version name>
+   ```
+   (`./scripts/edgegap-setup.sh --only matchmaker --tag <version name>` on macOS or Linux.) Running it again reuses the same matchmaker and starts it if it stopped; `-Delete` / `--delete` stops and deletes it.
+2. Select `Assets/Edgegap/Resources/EdgegapSettings.asset`. Tick **Use Edgegap Matchmaker**, then paste the printed URL into **Matchmaker Url** and the token into **Matchmaker Auth Token**. The Auth Token is meant for game clients: it only allows matchmaking calls and gives no access to your Edgegap account.
+3. Rebuild the client and start it twice (with `-AuthProfile p1` / `p2` on one PC). Click **Find Match** in the panel on the left of the main menu in both. The status goes through searching → match found → joining, then both players land in Character Select on the same server.
 
 The `casual` profile puts 2 to 8 players in a match. It fills up to 8 when it can, and because `min_team_size` (2) is lower than `max_team_size` (8) it also makes partial matches of 2 to 7 players, with no expansion stage. Tickets expire after 30 s (`ticket_expiration_period`). Keep that period short instead of adding expansions: expansions cost the matchmaker a lot of performance and are not needed for partial matches.
 
-**Playing alone:** a single player is never matched. The minimum is 2 players, so a lone ticket keeps searching until `ticket_expiration_period` (30 s) cancels it, and the panel then shows "No match found in time, try again." To play alone, use **Start with Direct IP → Join** against a deployment, or add an expansion that lowers `min_team_size` to 1 (untested here; in Edgegap's FishNet sample such an expansion did not make a lone ticket match before its expiry).
+**Playing alone:** a single player is never matched. The minimum is 2 players, so a lone ticket keeps searching until `ticket_expiration_period` (30 s) cancels it, and the panel then shows "No match found in time, try again." To play alone, use **Start with Direct IP → Join** against a deployment.
 
 **Known limitation:** the server does not check that a connecting player holds a matchmaker ticket for this match, so anyone who learns the server address can join. Deployments stop themselves when no one joins or everyone leaves, which limits cost. Before production, validate each player against the match's tickets (`MM_TICKET_IDS` / the matchmaker API) or an auth token. Boss Room's connection approval only rejects a full server or a duplicate player ID.
+
+## Set up with the API
+
+Everything the script does is a plain call to the Edgegap API (`$AUTH` is `token <your API token>`):
+
+```bash
+API=https://api.edgegap.com
+# 1. Registry (idempotent) and short-lived credentials (field "secret" is the password)
+curl -X POST $API/v3/container-registry -H "authorization: $AUTH"
+curl -X POST $API/v3/container-registry/short-lived-credentials -H "authorization: $AUTH" \
+  -H 'content-type: application/json' -d '{"label":"ngo-bossroom"}'
+echo "<secret>" | docker login registry.edgegap.com --username "<username>" --password-stdin
+docker tag ngo-bossroom:<tag> registry.edgegap.com/<project>/ngo-bossroom-matchmaker:<tag>
+docker push registry.edgegap.com/<project>/ngo-bossroom-matchmaker:<tag>
+curl -X DELETE $API/v3/container-registry/short-lived-credentials/<id> -H "authorization: $AUTH"
+
+# 2. Application and version
+curl -X POST $API/v1/app -H "authorization: $AUTH" -H 'content-type: application/json' \
+  -d '{"name":"ngo-bossroom-matchmaker","is_active":true,"image":"<base64 image>"}'
+curl -X POST $API/v1/app/ngo-bossroom-matchmaker/version -H "authorization: $AUTH" -H 'content-type: application/json' -d '{
+  "name":"<tag>","is_active":true,"docker_repository":"registry.edgegap.com","registry_profile":"Edgegap",
+  "docker_image":"<project>/ngo-bossroom-matchmaker","docker_tag":"<tag>",
+  "req_cpu":1024,"req_memory":2048,"req_video":0,"max_duration":60,
+  "ports":[{"name":"gameport","port":7777,"protocol":"UDP","to_check":true,"tls_upgrade":false}]}'
+
+# 3. Deploy a server (direct connection) and read its address
+curl -X POST $API/v1/deploy -H "authorization: $AUTH" -H 'content-type: application/json' \
+  -d '{"app_name":"ngo-bossroom-matchmaker","version_name":"<tag>","ip_list":["<your public IP>"]}'
+curl $API/v1/status/<request_id> -H "authorization: $AUTH"
+
+# 4. Matchmaker: create from matchmaker-config.json (free tier), start, read URL and token
+curl -X POST $API/v3/managed-services/matchmaking/instances -H "authorization: $AUTH" -H 'content-type: application/json' \
+  -d '{"name":"ngo-bossroom","config":<matchmaker-config.json without "version">,"tier":"free","location":null,"service_version":"3.3.3"}'
+curl -X POST $API/v3/managed-services/matchmaking/instances/<id>/start -H "authorization: $AUTH"
+curl $API/v3/managed-services/matchmaking/instances/<id>/access -H "authorization: $AUTH"   # {"url": ..., "token": ...}
+```
+
+The dashboard works too if you prefer clicking: the plugin's **Upload to Edgegap** opens the version form, and **Matchmaker → Create Matchmaker** takes `matchmaker-config.json`.
 
 ## Command-line options
 
@@ -106,7 +154,7 @@ Game.exe -screen-fullscreen 0 -AuthProfile p2 -edgegapMatchmaker true -edgegapMa
 
 ## Shipping a new server build
 
-In the plugin, **Upload to Edgegap → Rebuild from Source** builds the server, containerizes it with a fresh timestamp tag and pushes it, then opens the version form again: add the `gameport` port and save. If you use the matchmaker: **Stop → Edit** `application.version` **→ Start**.
+Build and containerize in the plugin, then run `scripts/edgegap-setup.ps1 -Image ngo-bossroom:<tag> -Only registry` again: it pushes the image under a fresh timestamp tag and creates the new version through the API. If you use the matchmaker, point it at the new version: `PATCH /v3/managed-services/matchmaking/instances/<id>` with the updated config (stop it first), then start it.
 
 For CI, [edgegap/deploy-action](https://github.com/edgegap/deploy-action) creates the new version from an existing one, smoke-tests it and promotes it.
 
